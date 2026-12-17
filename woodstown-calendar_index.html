@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Woodstown & Pilesgrove Community Calendar</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen">
+  <header class="bg-emerald-900 text-white py-6 px-4 shadow">
+    <div class="max-w-5xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-bold tracking-tight">Woodstown &amp; Pilesgrove Events</h1>
+        <p class="text-emerald-200 text-sm">Public community calendar · Updated daily</p>
+      </div>
+      <div class="flex gap-2">
+        <button id="view-list" class="px-3 py-1.5 rounded-lg bg-white text-emerald-900 font-medium text-sm">List View</button>
+        <button id="view-cal" class="px-3 py-1.5 rounded-lg bg-emerald-800 hover:bg-emerald-700 text-white font-medium text-sm">Calendar</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 py-6">
+    <div class="flex flex-wrap gap-2 mb-6 items-center">
+      <input id="search" type="text" placeholder="Search events or venues..." class="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm" />
+      <select id="category-filter" class="px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm">
+        <option value="all">All Categories</option>
+        <option value="Family & Kids">Family &amp; Kids</option>
+        <option value="Markets & Seasonal">Markets &amp; Seasonal</option>
+        <option value="Civic / Community">Civic / Community</option>
+        <option value="Food & Drink">Food &amp; Drink</option>
+        <option value="Live Music & Nightlife">Live Music &amp; Nightlife</option>
+        <option value="Other">Other</option>
+      </select>
+      <label class="flex items-center gap-1.5 text-sm bg-white border border-slate-300 px-3 py-2 rounded-lg cursor-pointer">
+        <input id="free-only" type="checkbox" class="accent-emerald-700" />
+        Free only
+      </label>
+    </div>
+
+    <div id="status-bar" class="text-xs text-slate-500 mb-4">Loading events...</div>
+    <div id="events-container" class="grid gap-4 sm:grid-cols-2"></div>
+    <div id="calendar-container" class="hidden bg-white rounded-xl border border-slate-200 p-4 shadow-sm"></div>
+  </main>
+
+  <script>
+    const FALLBACK_EVENTS = [
+      {
+        title: "Cowtown Farmers Market",
+        date: "2026-12-19",
+        time: "8:00 AM – 4:00 PM",
+        location: "Cowtown Rodeo & Farmers Market, 780 Harding Hwy, Pilesgrove, NJ",
+        category: "Markets & Seasonal",
+        free: true,
+        sourceName: "Cowtown Farmers Market",
+        sourceUrl: "https://www.cowtownrodeo.com/farmers-market"
+      },
+      {
+        title: "Breakfast with Santa Train",
+        date: "2026-12-20",
+        time: "9:30 AM",
+        location: "Woodstown Central Railroad, 650 Alloway-Woodstown Rd, Woodstown, NJ",
+        category: "Family & Kids",
+        free: false,
+        sourceName: "Woodstown Central Railroad",
+        sourceUrl: "https://www.woodstowncentral.com/"
+      },
+      {
+        title: "Storytime at the Library",
+        date: "2026-12-22",
+        time: "10:30 AM",
+        location: "Woodstown Library, 14 School Ln, Woodstown, NJ",
+        category: "Family & Kids",
+        free: true,
+        sourceName: "Woodstown Library",
+        sourceUrl: "https://www.woodstownlibrary.org/"
+      },
+      {
+        title: "Rotary Club of Woodstown Meeting",
+        date: "2026-12-23",
+        time: "12:00 PM",
+        location: "Creekside Inn, 608 US-40, Woodstown, NJ",
+        category: "Civic / Community",
+        free: true,
+        sourceName: "Rotary Club of Woodstown",
+        sourceUrl: "https://www.woodstownrotary.org/"
+      },
+      {
+        title: "Brew to Brew Train",
+        date: "2027-01-16",
+        time: "1:00 PM",
+        location: "Woodstown Central Railroad, Woodstown, NJ",
+        category: "Food & Drink",
+        free: false,
+        sourceName: "Woodstown Central Railroad",
+        sourceUrl: "https://www.woodstowncentral.com/"
+      }
+    ];
+
+    let allEvents = [];
+    let currentView = "list";
+
+    async function loadEvents() {
+      const status = document.getElementById("status-bar");
+      try {
+        const res = await fetch("./events.json", { cache: "no-store" });
+        if (!res.ok) throw new Error("No events.json found");
+        const data = await res.json();
+        allEvents = Array.isArray(data) && data.length ? data : FALLBACK_EVENTS;
+        status.textContent = `Showing ${allEvents.length} events (loaded from live events.json)`;
+      } catch (e) {
+        allEvents = FALLBACK_EVENTS;
+        status.textContent = `Showing ${allEvents.length} starter events (run GitHub Action to populate live events.json)`;
+      }
+      render();
+    }
+
+    function getFiltered() {
+      const q = document.getElementById("search").value.toLowerCase();
+      const cat = document.getElementById("category-filter").value;
+      const freeOnly = document.getElementById("free-only").checked;
+      return allEvents
+        .filter(ev => {
+          if (cat !== "all" && ev.category !== cat) return false;
+          if (freeOnly && !ev.free) return false;
+          if (q && !`${ev.title} ${ev.location} ${ev.category}`.toLowerCase().includes(q)) return false;
+          return true;
+        })
+        .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+    }
+
+    function downloadICS(ev) {
+      const d = (ev.date || "").replace(/-/g, "");
+      const ics = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Woodstown Calendar//EN",
+        "BEGIN:VEVENT",
+        `SUMMARY:${ev.title}`,
+        `DTSTART;VALUE=DATE:${d}`,
+        `LOCATION:${ev.location || "Woodstown, NJ"}`,
+        `DESCRIPTION:Source: ${ev.sourceUrl || ""}`,
+        "END:VEVENT",
+        "END:VCALENDAR"
+      ].join("\r\n");
+      const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${ev.title.replace(/[^a-z0-9]/gi, "_").toLowerCase()}.ics`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function render() {
+      const events = getFiltered();
+      const listEl = document.getElementById("events-container");
+      const calEl = document.getElementById("calendar-container");
+
+      if (currentView === "list") {
+        listEl.classList.remove("hidden");
+        calEl.classList.add("hidden");
+        if (!events.length) {
+          listEl.innerHTML = `<div class="col-span-full text-center py-12 text-slate-500 bg-white rounded-xl border border-slate-200">No matching events found.</div>`;
+          return;
+        }
+        listEl.innerHTML = events.map((ev, i) => `
+          <article class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between gap-3">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">${ev.category || "Community"}</span>
+                ${ev.free ? `<span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200">Free</span>` : ""}
+              </div>
+              <h2 class="text-lg font-bold text-slate-900">${ev.title}</h2>
+              <p class="text-sm text-emerald-800 font-medium mt-1">${ev.date}${ev.time ? " · " + ev.time : ""}</p>
+              <p class="text-sm text-slate-600 mt-1">${ev.location || "Woodstown, NJ"}</p>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 text-sm">
+              ${ev.sourceUrl ? `<a href="${ev.sourceUrl}" target="_blank" rel="noopener noreferrer" class="text-emerald-700 hover:underline font-medium">Source: ${ev.sourceName || "Organizer"} ↗</a>` : `<span></span>`}
+              <button onclick='downloadICS(${JSON.stringify(ev).replace(/'/g, "&apos;")})' class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium">+ Add .ics</button>
+            </div>
+          </article>
+        `).join("");
+      } else {
+        listEl.classList.add("hidden");
+        calEl.classList.remove("hidden");
+        const grouped = {};
+        events.forEach(ev => {
+          grouped[ev.date] = grouped[ev.date] || [];
+          grouped[ev.date].push(ev);
+        });
+        const dates = Object.keys(grouped).sort();
+        calEl.innerHTML = dates.length
+          ? dates.map(d => `
+              <div class="border-b border-slate-100 last:border-0 py-3">
+                <div class="font-bold text-emerald-900 text-sm mb-1">${d}</div>
+                <ul class="space-y-1">
+                  ${grouped[d].map(ev => `<li class="text-sm text-slate-700 flex justify-between gap-2"><span><strong>${ev.title}</strong> ${ev.time ? "· " + ev.time : ""}</span><a href="${ev.sourceUrl || "#"}" target="_blank" class="text-emerald-700 hover:underline shrink-0">Source ↗</a></li>`).join("")}
+                </ul>
+              </div>
+            `).join("")
+          : `<p class="text-slate-500 text-sm py-8 text-center">No events to display.</p>`;
+      }
+    }
+
+    document.getElementById("search").addEventListener("input", render);
+    document.getElementById("category-filter").addEventListener("change", render);
+    document.getElementById("free-only").addEventListener("change", render);
+    document.getElementById("view-list").addEventListener("click", () => {
+      currentView = "list";
+      render();
+    });
+    document.getElementById("view-cal").addEventListener("click", () => {
+      currentView = "cal";
+      render();
+    });
+
+    loadEvents();
+  </script>
+</body>
+</html>
